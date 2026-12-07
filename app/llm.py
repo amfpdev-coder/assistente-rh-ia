@@ -34,6 +34,8 @@ Regras:
 - Os dados vão até {data_referencia}. Use DATE '{data_referencia}' como "hoje", nunca current_date.
 - Períodos relativos contam para trás a partir de hoje, em meses completos: "último mês" = outubro/2026, "último trimestre" = agosto a outubro/2026, "último ano" = novembro/2025 a outubro/2026.
 - Perguntas sobre quem está na empresa (headcount, salários, perfil do quadro) consideram só colaboradores.status = 'Ativo', a menos que a pergunta fale de desligados ou de histórico.
+- O banco é DuckDB, não PostgreSQL: para datas use date_trunc, strftime e date_diff; nunca use TO_CHAR.
+- Em séries mensais, devolva o mês como data (date_trunc('month', coluna) AS mes), não como texto.
 - Dê nomes claros às colunas calculadas (por exemplo, AS desligamentos)."""
 
 PROMPT_RESPOSTA = """Você é um assistente de RH. Recebe uma pergunta e o resultado de uma consulta (CSV) e responde em português.
