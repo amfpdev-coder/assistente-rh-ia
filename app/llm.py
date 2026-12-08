@@ -10,6 +10,7 @@ import duckdb
 import pandas as pd
 from dotenv import load_dotenv
 from openai import OpenAI
+from openai.types.chat import ChatCompletionMessageParam
 
 from app.anonimizar import CAMINHO_ANON
 from app.seguranca import validar_sql
@@ -100,13 +101,26 @@ def limpar_sql(texto: str) -> str:
     return texto.strip().rstrip(";")
 
 
-def gerar_sql(pergunta: str, cliente: OpenAI, esquema: str) -> str:
+def gerar_sql(
+    pergunta: str,
+    cliente: OpenAI,
+    esquema: str,
+    tentativa_anterior: tuple[str, str] | None = None,
+) -> str:
+    mensagens: list[ChatCompletionMessageParam] = [
+        {"role": "system", "content": PROMPT_SQL.format(esquema=esquema, data_referencia=DATA_REFERENCIA)},
+        {"role": "user", "content": pergunta},
+    ]
+    if tentativa_anterior:
+        sql_com_erro, erro = tentativa_anterior
+        mensagens.append({"role": "assistant", "content": sql_com_erro})
+        mensagens.append({
+            "role": "user",
+            "content": f"Essa consulta deu erro no DuckDB:\n{erro}\n\nCorrija e responda só com a consulta corrigida.",
+        })
     resposta = cliente.chat.completions.create(
         model=os.environ["LLM_MODELO"],
-        messages=[
-            {"role": "system", "content": PROMPT_SQL.format(esquema=esquema, data_referencia=DATA_REFERENCIA)},
-            {"role": "user", "content": pergunta},
-        ],
+        messages=mensagens,
         reasoning_effort="low",
         temperature=0,
     )
@@ -132,6 +146,16 @@ def escrever_resposta(pergunta: str, resultado: pd.DataFrame, cliente: OpenAI) -
     return texto.replace("\u202f", " ").strip()
 
 
+def consultar(pergunta: str, cliente: OpenAI, con: duckdb.DuckDBPyConnection) -> tuple[str, pd.DataFrame]:
+    """Gera o SQL e roda. Se o banco der erro, pede uma corre\u00e7\u00e3o \u00e0 IA, uma vez s\u00f3."""
+    esquema = descrever_esquema(con)
+    sql = gerar_sql(pergunta, cliente, esquema)
+    try:
+        return sql, executar_sql(sql, con)
+    except duckdb.Error as erro:
+        sql = gerar_sql(pergunta, cliente, esquema, tentativa_anterior=(sql, str(erro)))
+        return sql, executar_sql(sql, con)
+
 
 @dataclass
 class Resposta:
@@ -146,8 +170,7 @@ def perguntar(pergunta: str) -> Resposta:
     inicio = time.perf_counter()
     cliente = criar_cliente()
     with conectar_anon() as con:
-        sql = gerar_sql(pergunta, cliente, descrever_esquema(con))
-        resultado = executar_sql(sql, con)
+        sql, resultado = consultar(pergunta, cliente, con)
     texto = escrever_resposta(pergunta, resultado, cliente)
     return Resposta(pergunta, sql, resultado, texto, round(time.perf_counter() - inicio, 2))
 
