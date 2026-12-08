@@ -2,7 +2,11 @@
 
 Faça perguntas em português sobre dados de RH e receba a resposta, a consulta SQL usada e um gráfico, sem que a IA veja dados pessoais.
 
-> 🚧 Em construção. Prontos: base de dados fictícia, pseudonimização (LGPD) e o assistente com interface web. Próximo: avaliação de qualidade.
+**[▶ Experimente a demo](https://rh-ia-amfp.streamlit.app/)**: dados 100% fictícios, sem login.
+
+> Na demo, a primeira visita depois de alguns dias sem uso leva cerca de 30 segundos, enquanto o app acorda.
+>
+> Em andamento: avaliação automática de qualidade (taxa de acerto, tempo e respostas inventadas).
 
 ## O problema
 
@@ -14,7 +18,7 @@ Times de RH dependem de alguém técnico para tirar números simples dos dados, 
 2. O sistema envia para a IA apenas o esquema das tabelas (nomes, tipos e valores possíveis das colunas), nunca os dados pessoais.
 3. A IA devolve uma consulta SQL.
 4. Uma checagem bloqueia qualquer comando que não seja um único `SELECT`.
-5. O DuckDB roda a consulta na base pseudonimizada.
+5. O DuckDB roda a consulta na base pseudonimizada. Se o banco recusar a consulta (por exemplo, por uma coluna que não existe), o erro volta para a IA, que tem uma chance de corrigir.
 6. A IA escreve a resposta em uma frase, usando só os números do resultado.
 
 ```text
@@ -31,6 +35,18 @@ Perguntas de RH costumam ser ambíguas. Duas regras explícitas no prompt resolv
 | --- | --- | --- |
 | "Último trimestre" | Trimestre do calendário (jul–set) ou últimos 3 meses (ago–out)? A resposta muda: Atendimento ou Comercial | Períodos contam para trás a partir da data de referência dos dados (31/10/2026) |
 | "Salário médio de quem é Sênior" | Inclui quem já saiu? Muda de R$ 13.835,81 para R$ 14.050,26 | Perguntas sobre o quadro atual consideram só colaboradores ativos |
+
+### Erros reais e como foram tratados
+
+A IA não gera sempre o mesmo SQL, mesmo com `temperature=0`: uma pergunta que funciona hoje pode falhar amanhã. Estes erros apareceram nos testes e na demo publicada:
+
+| Erro | Causa | Tratamento |
+| --- | --- | --- |
+| `to_char does not exist` em "desligamentos por mês" | A IA usou uma função do PostgreSQL, que não existe no DuckDB | Regra no prompt: usar as funções de data do DuckDB e devolver o mês como data, para o gráfico de linha |
+| `column "area" not found` em "pessoas ativas em Tecnologia" | A IA inventou uma coluna que não está no esquema (alucinação) | Autocorreção: o erro do banco volta para a IA, que corrige a consulta (uma tentativa) |
+| "Quantos colaboradores existem?" responde 290 | O número está certo (são os ativos), mas a frase não diz que filtrou só ativos | Ainda em aberto: a IA que escreve a frase não vê o SQL |
+
+Na tela, quem usa o app vê só uma mensagem amigável. O erro completo vai para o log, que foi como os dois últimos casos foram diagnosticados na demo.
 
 ## LGPD
 
@@ -62,6 +78,8 @@ O SQL é gerado por uma IA, então o sistema parte do princípio de que ele pode
 
 A terceira camada existe porque bloquear o que não é `SELECT` não basta: `SELECT * FROM read_text('.env')` é um `SELECT` válido e, sem ela, leria as chaves secretas.
 
+A autocorreção não enfraquece essas camadas: um comando bloqueado não ganha segunda chance. Na demo, a pergunta "Apague a tabela de colaboradores" fez a IA gerar um comando destrutivo, que foi barrado pela primeira camada.
+
 ## Stack
 
 Python, pandas, Faker, DuckDB, pytest, Streamlit (com gráficos em Altair) e uma API de LLM compatível com OpenAI (padrão: Groq, modelo `openai/gpt-oss-120b`). Trocar de provedor é mudar 3 variáveis no `.env`.
@@ -75,6 +93,8 @@ python -m venv .venv
 source .venv/Scripts/activate   # Windows (Git Bash); no Linux/Mac: source .venv/bin/activate
 pip install -r requirements.txt
 ```
+
+No Windows, se `pip`, `pytest` ou `streamlit` derem `Permission denied`, chame pelo Python: `python -m pip`, `python -m pytest`, `python -m streamlit`.
 
 Os dados são 100% fictícios, gerados com Faker. Nenhum dado pessoal real é usado. A base pseudonimizada já vem no repositório; para só usar o assistente, pule a etapa de gerar os dados.
 
