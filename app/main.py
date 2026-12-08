@@ -1,5 +1,6 @@
 """Tela do assistente de RH: pergunta em português -> resposta, gráfico e SQL."""
 
+import logging
 import sys
 import time
 from pathlib import Path
@@ -95,6 +96,7 @@ if st.button("Perguntar", type="primary", disabled=not pergunta.strip()):
     except RateLimitError:
         st.error("O limite gratuito da IA foi atingido. Tente de novo em alguns minutos.")
     except Exception:
+        logging.exception("Erro ao responder a pergunta: %s", pergunta)
         st.error("Não consegui responder essa pergunta. Tente reformular.")
     else:
         mostrar_resposta(resposta, guardada)
